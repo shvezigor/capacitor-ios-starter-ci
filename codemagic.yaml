@@ -1,0 +1,39 @@
+workflows:
+  starter-ios:
+    name: Empty Capacitor shell
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    environment:
+      xcode: latest
+      node: 24
+    scripts:
+      - name: Build empty starter
+        script: |
+          set -euo pipefail
+          mkdir starter && cd starter
+          npm init -y
+          npm install --ignore-scripts --no-audit --no-fund @capacitor/cli@8.7.1 @capacitor/core@8.7.1 @capacitor/ios@8.7.1
+          mkdir www
+          echo '<!doctype html><html><head><title>Starter</title></head><body></body></html>' > www/index.html
+          npx cap init Starter com.example.starter --web-dir www
+          npx cap add ios --packagemanager SPM
+          npx cap sync ios
+          set -euo pipefail
+          xcodebuild -version
+          test -s ios/App/App/public/index.html
+          test -s ios/App/App/capacitor.config.json
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          ditto "$CM_BUILD_DIR/Derived/Build/Products/Release-iphoneos/App.app" Payload/App.app
+          test -s Payload/App.app/public/index.html
+          test -x Payload/App.app/App
+          plutil -lint Payload/App.app/Info.plist
+          xcrun lipo -verify_arch arm64 Payload/App.app/App
+          ditto -c -k --keepParent Payload Starter.ipa
+          unzip -tq Starter.ipa
+          shasum -a 256 Starter.ipa
+    artifacts:
+      - starter/Starter.ipa
