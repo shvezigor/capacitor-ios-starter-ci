@@ -1,0 +1,50 @@
+name: Capacitor iOS starter
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Create empty Capacitor project
+        run: |
+          set -euo pipefail
+          mkdir starter && cd starter
+          npm init -y
+          npm install --ignore-scripts --no-audit --no-fund @capacitor/cli@8.7.1 @capacitor/core@8.7.1 @capacitor/ios@8.7.1
+          mkdir www
+          echo '<!doctype html><html><head><title>Starter</title></head><body></body></html>' > www/index.html
+          npx cap init Starter com.example.starter --web-dir www
+          npx cap add ios --packagemanager SPM
+          npx cap sync ios
+      - name: Compile iPhone application
+        working-directory: starter
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          test -s ios/App/App/public/index.html
+          test -s ios/App/App/capacitor.config.json
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/App.app" Payload/App.app
+          test -s Payload/App.app/public/index.html
+          test -x Payload/App.app/App
+          plutil -lint Payload/App.app/Info.plist
+          xcrun lipo -verify_arch arm64 Payload/App.app/App
+          ditto -c -k --keepParent Payload Starter.ipa
+          unzip -tq Starter.ipa
+          shasum -a 256 Starter.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Starter-iPhone
+          path: starter/Starter.ipa
+          if-no-files-found: error
+          retention-days: 1
